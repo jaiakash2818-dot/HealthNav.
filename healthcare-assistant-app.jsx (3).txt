@@ -1,0 +1,956 @@
+import React, { useState, useEffect, useCallback, useRef } from "react";
+import {
+  Heart, Stethoscope, Pill, Building2, Users, ShieldAlert, ScanLine,
+  Phone, MapPin, LogOut, Search, Plus, Trash2, CheckCircle2,
+  AlertTriangle, X, ChevronRight, Star, Clock, Menu, UserCircle2, Activity
+} from "lucide-react";
+
+/* =========================================================
+   DESIGN TOKENS
+   Clinical, calm, trustworthy — a "vitals monitor" signature
+   (a heartbeat/ECG line) recurs as the one signature motif.
+   ========================================================= */
+const C = {
+  bg: "#F5F8F6",
+  surface: "#FFFFFF",
+  border: "#E1E9E5",
+  primary: "#0E4B49",
+  primaryLight: "#16665F",
+  primarySoft: "#E6EFEC",
+  accent: "#E15B3F",
+  accentSoft: "#FCE7E2",
+  sage: "#BFDBCB",
+  text: "#16221F",
+  muted: "#5B6B67",
+};
+
+const DISPLAY_FONT = "'Fraunces', serif";
+const BODY_FONT = "'Inter', sans-serif";
+
+function useFonts() {
+  useEffect(() => {
+    if (document.getElementById("hc-fonts")) return;
+    const link = document.createElement("link");
+    link.id = "hc-fonts";
+    link.rel = "stylesheet";
+    link.href =
+      "https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap";
+    document.head.appendChild(link);
+  }, []);
+}
+
+/* =========================================================
+   SEED DATA (mock — stands in for the DB / ML model / Maps API)
+   ========================================================= */
+const SYMPTOMS = [
+  "Fever", "Cough", "Headache", "Sore Throat", "Fatigue", "Body Ache",
+  "Runny Nose", "Shortness of Breath", "Chest Pain", "Nausea", "Vomiting",
+  "Diarrhea", "Abdominal Pain", "Dizziness", "Rash", "Joint Pain",
+  "Loss of Appetite", "Chills", "Sweating", "Blurred Vision",
+];
+
+const DISEASE_RULES = {
+  "Common Cold": { symptoms: ["Cough", "Runny Nose", "Sore Throat", "Fatigue", "Headache"], dept: "General Medicine" },
+  "Influenza (Flu)": { symptoms: ["Fever", "Body Ache", "Chills", "Fatigue", "Cough", "Headache"], dept: "General Medicine" },
+  "Migraine": { symptoms: ["Headache", "Blurred Vision", "Nausea", "Dizziness"], dept: "Neurology" },
+  "Gastroenteritis": { symptoms: ["Nausea", "Vomiting", "Diarrhea", "Abdominal Pain", "Fever"], dept: "Gastroenterology" },
+  "Possible Cardiac Strain": { symptoms: ["Chest Pain", "Shortness of Breath", "Sweating", "Dizziness"], dept: "Cardiology" },
+  "Arthritis Flare-up": { symptoms: ["Joint Pain", "Fatigue", "Body Ache"], dept: "Orthopedics" },
+  "Allergic Reaction": { symptoms: ["Rash", "Shortness of Breath", "Sore Throat"], dept: "Dermatology" },
+};
+
+const DEPARTMENTS = ["General Medicine", "Cardiology", "Neurology", "Orthopedics", "Gastroenterology", "Dermatology", "Pediatrics", "ENT"];
+
+const SEED_DOCTORS = [
+  { id: "d1", name: "Dr. Aditi Rao", dept: "Cardiology", qualification: "MD, DM Cardiology", experience: 14, availability: "Mon–Fri, 10am–4pm", hospital: "Sunrise Multispecialty Hospital", phone: "+91 98200 11234" },
+  { id: "d2", name: "Dr. Rahul Mehta", dept: "Neurology", qualification: "MD, DM Neurology", experience: 11, availability: "Tue/Thu, 9am–1pm", hospital: "CityCare Hospital", phone: "+91 98200 22345" },
+  { id: "d3", name: "Dr. Sneha Kulkarni", dept: "General Medicine", qualification: "MBBS, MD", experience: 8, availability: "Mon–Sat, 9am–6pm", hospital: "Green Valley Clinic", phone: "+91 98200 33456" },
+  { id: "d4", name: "Dr. Imran Sheikh", dept: "Orthopedics", qualification: "MS Orthopedics", experience: 16, availability: "Mon/Wed/Fri, 11am–3pm", hospital: "Sunrise Multispecialty Hospital", phone: "+91 98200 44567" },
+  { id: "d5", name: "Dr. Priya Nair", dept: "Gastroenterology", qualification: "MD, DM Gastro", experience: 10, availability: "Tue–Sat, 10am–2pm", hospital: "CityCare Hospital", phone: "+91 98200 55678" },
+  { id: "d6", name: "Dr. Karan Malhotra", dept: "Dermatology", qualification: "MD Dermatology", experience: 7, availability: "Mon–Fri, 12pm–6pm", hospital: "Green Valley Clinic", phone: "+91 98200 66789" },
+  { id: "d7", name: "Dr. Farah Ali", dept: "Pediatrics", qualification: "MD Pediatrics", experience: 9, availability: "Mon–Sat, 9am–1pm", hospital: "Sunshine Children's Hospital", phone: "+91 98200 77890" },
+  { id: "d8", name: "Dr. Vikram Desai", dept: "ENT", qualification: "MS ENT", experience: 12, availability: "Wed–Sun, 10am–4pm", hospital: "CityCare Hospital", phone: "+91 98200 88901" },
+];
+
+const SEED_HOSPITALS = [
+  { id: "h1", name: "Sunrise Multispecialty Hospital", address: "12 MG Road", rating: 4.5, facilities: ["ICU", "Cardiac Cath Lab", "Trauma Center", "Pharmacy"], emergency: true, distanceKm: 1.8 },
+  { id: "h2", name: "CityCare Hospital", address: "45 Park Street", rating: 4.2, facilities: ["24x7 ER", "Radiology", "Pathology Lab", "Blood Bank"], emergency: true, distanceKm: 2.6 },
+  { id: "h3", name: "Green Valley Clinic", address: "9 Lake View Road", rating: 4.0, facilities: ["OPD", "Diagnostics", "Pharmacy"], emergency: false, distanceKm: 0.9 },
+  { id: "h4", name: "Sunshine Children's Hospital", address: "78 Garden Lane", rating: 4.7, facilities: ["NICU", "Pediatric ER", "Vaccination Center"], emergency: true, distanceKm: 3.4 },
+  { id: "h5", name: "Hopewell General Hospital", address: "200 River Road", rating: 3.9, facilities: ["General Ward", "Ambulance", "Pharmacy"], emergency: true, distanceKm: 4.1 },
+];
+
+const SEED_MEDICINES = [
+  { id: "m1", name: "Paracetamol 500mg", entries: [{ pharmacy: "Green Valley Pharmacy", distanceKm: 0.6, price: 25, available: true }, { pharmacy: "CityCare Pharmacy", distanceKm: 2.6, price: 30, available: true }, { pharmacy: "Sunrise Pharmacy", distanceKm: 1.8, price: 28, available: false }] },
+  { id: "m2", name: "Amoxicillin 250mg", entries: [{ pharmacy: "CityCare Pharmacy", distanceKm: 2.6, price: 85, available: true }, { pharmacy: "Sunrise Pharmacy", distanceKm: 1.8, price: 90, available: true }] },
+  { id: "m3", name: "Cetirizine 10mg", entries: [{ pharmacy: "Green Valley Pharmacy", distanceKm: 0.6, price: 18, available: true }, { pharmacy: "Hopewell Pharmacy", distanceKm: 4.1, price: 15, available: true }] },
+  { id: "m4", name: "Ibuprofen 400mg", entries: [{ pharmacy: "Sunrise Pharmacy", distanceKm: 1.8, price: 32, available: true }, { pharmacy: "CityCare Pharmacy", distanceKm: 2.6, price: 35, available: false }] },
+  { id: "m5", name: "ORS Sachets", entries: [{ pharmacy: "Green Valley Pharmacy", distanceKm: 0.6, price: 12, available: true }, { pharmacy: "Hopewell Pharmacy", distanceKm: 4.1, price: 10, available: true }] },
+  { id: "m6", name: "Metformin 500mg", entries: [{ pharmacy: "CityCare Pharmacy", distanceKm: 2.6, price: 60, available: true }, { pharmacy: "Sunrise Pharmacy", distanceKm: 1.8, price: 58, available: true }] },
+];
+
+const mapsLink = (query) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+
+/* =========================================================
+   SIGNATURE MOTIF — an ECG / vitals pulse line
+   ========================================================= */
+function PulseLine({ height = 40, stroke = C.primary, animate = true }) {
+  return (
+    <svg viewBox="0 0 300 40" width="100%" height={height} preserveAspectRatio="none" style={{ display: "block" }}>
+      <polyline
+        points="0,20 40,20 55,20 65,4 75,36 85,20 100,20 120,20 130,8 140,32 150,20 300,20"
+        fill="none"
+        stroke={stroke}
+        strokeWidth="2.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        style={
+          animate
+            ? { strokeDasharray: 420, strokeDashoffset: 420, animation: "hc-draw 2.2s ease-out forwards" }
+            : {}
+        }
+      />
+      <style>{`@keyframes hc-draw { to { stroke-dashoffset: 0; } }`}</style>
+    </svg>
+  );
+}
+
+/* =========================================================
+   SMALL UI HELPERS
+   ========================================================= */
+function Toast({ toast }) {
+  if (!toast) return null;
+  return (
+    <div
+      className="fixed top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full shadow-lg text-sm font-medium flex items-center gap-2"
+      style={{ backgroundColor: C.primary, color: "#fff" }}
+    >
+      <CheckCircle2 size={16} />
+      {toast}
+    </div>
+  );
+}
+
+function Badge({ ok, okText = "In stock", noText = "Out of stock" }) {
+  return (
+    <span
+      className="text-xs font-medium px-2 py-0.5 rounded-full"
+      style={ok ? { backgroundColor: "#DDF3E4", color: "#1B6E3C" } : { backgroundColor: C.accentSoft, color: C.accent }}
+    >
+      {ok ? okText : noText}
+    </span>
+  );
+}
+
+function SectionHeader({ eyebrow, title, subtitle }) {
+  return (
+    <div className="mb-6">
+      {eyebrow && (
+        <div className="text-xs font-semibold tracking-widest uppercase mb-1" style={{ color: C.accent, fontFamily: BODY_FONT }}>
+          {eyebrow}
+        </div>
+      )}
+      <h2 className="text-2xl sm:text-3xl" style={{ fontFamily: DISPLAY_FONT, color: C.text, fontWeight: 600 }}>
+        {title}
+      </h2>
+      {subtitle && <p className="text-sm mt-1" style={{ color: C.muted }}>{subtitle}</p>}
+    </div>
+  );
+}
+
+/* =========================================================
+   AUTH SCREEN (OTP demo)
+   ========================================================= */
+function AuthScreen({ onLogin, showToast }) {
+  const [mode, setMode] = useState("login"); // login | register
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [age, setAge] = useState("");
+  const [gender, setGender] = useState("");
+  const [stage, setStage] = useState("form"); // form | otp
+  const [otpSent, setOtpSent] = useState("");
+  const [otpInput, setOtpInput] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const sendOtp = () => {
+    if (!phone.trim() || (mode === "register" && !name.trim())) {
+      showToast("Please fill in the required fields");
+      return;
+    }
+    const code = String(Math.floor(1000 + Math.random() * 9000));
+    setOtpSent(code);
+    setStage("otp");
+    showToast(`Demo OTP: ${code} (a live deployment sends this via SMS)`);
+  };
+
+  const verify = async () => {
+    if (otpInput !== otpSent) {
+      showToast("Incorrect code — try again");
+      return;
+    }
+    setBusy(true);
+    await onLogin({ phone, name: name || "Patient", age, gender });
+    setBusy(false);
+  };
+
+  return (
+    <div className="min-h-screen flex items-center justify-center px-4" style={{ backgroundColor: C.bg }}>
+      <div className="w-full max-w-sm">
+        <div className="flex items-center gap-2 mb-8 justify-center">
+          <div className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ backgroundColor: C.primary }}>
+            <Heart size={18} color="#fff" />
+          </div>
+          <span style={{ fontFamily: DISPLAY_FONT, fontWeight: 600, fontSize: 20, color: C.text }}>Vital</span>
+        </div>
+
+        <div className="rounded-2xl p-6 shadow-sm" style={{ backgroundColor: C.surface, border: `1px solid ${C.border}` }}>
+          <PulseLine height={32} />
+          <h1 className="text-xl mt-2 mb-1" style={{ fontFamily: DISPLAY_FONT, fontWeight: 600, color: C.text }}>
+            {stage === "form" ? (mode === "login" ? "Welcome back" : "Create your account") : "Enter the code"}
+          </h1>
+          <p className="text-sm mb-5" style={{ color: C.muted }}>
+            {stage === "form" ? "Secure sign-in with a one-time code sent to your phone." : `We sent a 4-digit code to ${phone}`}
+          </p>
+
+          {stage === "form" && (
+            <div className="space-y-3">
+              {mode === "register" && (
+                <input
+                  className="w-full px-3 py-2.5 rounded-lg text-sm outline-none"
+                  style={{ border: `1px solid ${C.border}`, fontFamily: BODY_FONT }}
+                  placeholder="Full name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              )}
+              <input
+                className="w-full px-3 py-2.5 rounded-lg text-sm outline-none"
+                style={{ border: `1px solid ${C.border}`, fontFamily: BODY_FONT }}
+                placeholder="Phone number"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+              />
+              {mode === "register" && (
+                <div className="flex gap-3">
+                  <input
+                    className="w-1/2 px-3 py-2.5 rounded-lg text-sm outline-none"
+                    style={{ border: `1px solid ${C.border}`, fontFamily: BODY_FONT }}
+                    placeholder="Age (optional)"
+                    value={age}
+                    onChange={(e) => setAge(e.target.value)}
+                  />
+                  <select
+                    className="w-1/2 px-3 py-2.5 rounded-lg text-sm outline-none"
+                    style={{ border: `1px solid ${C.border}`, fontFamily: BODY_FONT, color: gender ? C.text : C.muted }}
+                    value={gender}
+                    onChange={(e) => setGender(e.target.value)}
+                  >
+                    <option value="">Gender (optional)</option>
+                    <option>Female</option>
+                    <option>Male</option>
+                    <option>Other</option>
+                  </select>
+                </div>
+              )}
+              <button
+                onClick={sendOtp}
+                className="w-full py-2.5 rounded-lg text-sm font-medium mt-1"
+                style={{ backgroundColor: C.primary, color: "#fff", fontFamily: BODY_FONT }}
+              >
+                Send OTP
+              </button>
+              <p className="text-xs text-center pt-1" style={{ color: C.muted }}>
+                {mode === "login" ? "New here? " : "Already registered? "}
+                <button className="underline font-medium" onClick={() => setMode(mode === "login" ? "register" : "login")} style={{ color: C.primaryLight }}>
+                  {mode === "login" ? "Create an account" : "Log in"}
+                </button>
+              </p>
+            </div>
+          )}
+
+          {stage === "otp" && (
+            <div className="space-y-3">
+              <input
+                className="w-full px-3 py-2.5 rounded-lg text-sm text-center tracking-[0.5em] outline-none"
+                style={{ border: `1px solid ${C.border}`, fontFamily: BODY_FONT }}
+                placeholder="••••"
+                maxLength={4}
+                value={otpInput}
+                onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, ""))}
+              />
+              <button
+                onClick={verify}
+                disabled={busy}
+                className="w-full py-2.5 rounded-lg text-sm font-medium"
+                style={{ backgroundColor: C.primary, color: "#fff", fontFamily: BODY_FONT, opacity: busy ? 0.7 : 1 }}
+              >
+                {busy ? "Verifying…" : "Verify & continue"}
+              </button>
+              <button className="w-full text-xs underline" style={{ color: C.muted }} onClick={() => setStage("form")}>
+                Use a different number
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* =========================================================
+   EMERGENCY MODAL
+   ========================================================= */
+function EmergencyModal({ hospitals, onClose }) {
+  const nearest = [...hospitals].filter((h) => h.emergency).sort((a, b) => a.distanceKm - b.distanceKm)[0] || hospitals[0];
+  return (
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 px-4" onClick={onClose}>
+      <div
+        className="w-full max-w-sm rounded-2xl p-6 mb-4 sm:mb-0"
+        style={{ backgroundColor: C.surface }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center gap-2">
+            <div className="w-9 h-9 rounded-full flex items-center justify-center" style={{ backgroundColor: C.accentSoft }}>
+              <ShieldAlert size={18} color={C.accent} />
+            </div>
+            <span style={{ fontFamily: DISPLAY_FONT, fontWeight: 600, fontSize: 18, color: C.text }}>Emergency</span>
+          </div>
+          <button onClick={onClose}><X size={18} color={C.muted} /></button>
+        </div>
+        <p className="text-sm mb-4" style={{ color: C.muted }}>Nearest hospital with 24×7 emergency care:</p>
+        <div className="rounded-xl p-4 mb-4" style={{ backgroundColor: C.bg, border: `1px solid ${C.border}` }}>
+          <div className="font-semibold" style={{ color: C.text }}>{nearest.name}</div>
+          <div className="text-sm" style={{ color: C.muted }}>{nearest.address} · {nearest.distanceKm} km away</div>
+        </div>
+        <div className="flex gap-3">
+          <a
+            href="tel:102"
+            className="flex-1 py-3 rounded-lg text-sm font-semibold text-center flex items-center justify-center gap-2"
+            style={{ backgroundColor: C.accent, color: "#fff" }}
+          >
+            <Phone size={16} /> Call Ambulance
+          </a>
+          <a
+            href={mapsLink(nearest.name + " " + nearest.address)}
+            target="_blank"
+            rel="noreferrer"
+            className="flex-1 py-3 rounded-lg text-sm font-semibold text-center flex items-center justify-center gap-2"
+            style={{ backgroundColor: C.primary, color: "#fff" }}
+          >
+            <MapPin size={16} /> Directions
+          </a>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* =========================================================
+   HOME / DASHBOARD
+   ========================================================= */
+function Home({ user, setView }) {
+  const cards = [
+    { key: "symptom", icon: Stethoscope, title: "Check symptoms", desc: "Get a possible-condition estimate", },
+    { key: "doctors", icon: Users, title: "Find a doctor", desc: "Browse by department or scan a QR" },
+    { key: "medicine", icon: Pill, title: "Search medicine", desc: "Compare price & stock nearby" },
+    { key: "hospitals", icon: Building2, title: "Nearby hospitals", desc: "Ratings, facilities, ER status" },
+  ];
+  return (
+    <div>
+      <div className="rounded-2xl p-6 sm:p-8 mb-6" style={{ backgroundColor: C.primary }}>
+        <div className="text-xs font-semibold tracking-widest uppercase mb-2" style={{ color: C.sage }}>Good to see you</div>
+        <h1 className="text-2xl sm:text-3xl mb-3" style={{ fontFamily: DISPLAY_FONT, fontWeight: 600, color: "#fff" }}>
+          {user?.name || "there"}, how are you feeling today?
+        </h1>
+        <PulseLine stroke="#EAF3F0" height={28} />
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 sm:gap-4">
+        {cards.map((c) => (
+          <button
+            key={c.key}
+            onClick={() => setView(c.key)}
+            className="text-left rounded-2xl p-4 sm:p-5 transition-transform hover:-translate-y-0.5"
+            style={{ backgroundColor: C.surface, border: `1px solid ${C.border}` }}
+          >
+            <div className="w-10 h-10 rounded-xl flex items-center justify-center mb-3" style={{ backgroundColor: C.primarySoft }}>
+              <c.icon size={18} color={C.primary} />
+            </div>
+            <div className="font-semibold text-sm mb-1" style={{ color: C.text, fontFamily: BODY_FONT }}>{c.title}</div>
+            <div className="text-xs" style={{ color: C.muted }}>{c.desc}</div>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* =========================================================
+   SYMPTOM CHECKER
+   ========================================================= */
+function SymptomChecker({ setView, setDoctorDeptFilter }) {
+  const [selected, setSelected] = useState([]);
+  const [results, setResults] = useState(null);
+
+  const toggle = (s) => setSelected((prev) => (prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]));
+
+  const run = () => {
+    if (selected.length === 0) return;
+    const scored = Object.entries(DISEASE_RULES).map(([disease, rule]) => {
+      const matched = rule.symptoms.filter((s) => selected.includes(s)).length;
+      const confidence = Math.round((matched / rule.symptoms.length) * (matched / selected.length) ** 0.3 * 100) / 1;
+      return { disease, dept: rule.dept, confidence: Math.min(97, Math.max(matched > 0 ? 20 : 0, Math.round((matched / rule.symptoms.length) * 100))) , matched };
+    }).filter((r) => r.matched > 0).sort((a, b) => b.confidence - a.confidence).slice(0, 3);
+    setResults(scored);
+  };
+
+  const urgent = selected.includes("Chest Pain") && selected.includes("Shortness of Breath");
+
+  return (
+    <div>
+      <SectionHeader eyebrow="AI-assisted" title="Symptom checker" subtitle="Select what you're experiencing." />
+
+      {urgent && (
+        <div className="rounded-xl p-4 mb-5 flex items-start gap-3" style={{ backgroundColor: C.accentSoft }}>
+          <AlertTriangle size={18} color={C.accent} className="mt-0.5 flex-shrink-0" />
+          <div className="text-sm" style={{ color: C.text }}>
+            Chest pain with shortness of breath can be a medical emergency. If this is severe or sudden, use the
+            <button className="underline font-semibold mx-1" onClick={() => setView("emergency")} style={{ color: C.accent }}>Emergency</button>
+            button now rather than waiting for a prediction.
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-2 mb-6">
+        {SYMPTOMS.map((s) => (
+          <button
+            key={s}
+            onClick={() => toggle(s)}
+            className="px-3 py-1.5 rounded-full text-sm border transition-colors"
+            style={
+              selected.includes(s)
+                ? { backgroundColor: C.primary, borderColor: C.primary, color: "#fff" }
+                : { backgroundColor: C.surface, borderColor: C.border, color: C.text }
+            }
+          >
+            {s}
+          </button>
+        ))}
+      </div>
+
+      <button
+        onClick={run}
+        disabled={selected.length === 0}
+        className="px-5 py-2.5 rounded-lg text-sm font-semibold mb-6"
+        style={{ backgroundColor: selected.length ? C.primary : C.border, color: selected.length ? "#fff" : C.muted }}
+      >
+        Predict possible conditions
+      </button>
+
+      {results && (
+        <div className="space-y-3">
+          {results.map((r) => (
+            <div key={r.disease} className="rounded-xl p-4" style={{ backgroundColor: C.surface, border: `1px solid ${C.border}` }}>
+              <div className="flex items-center justify-between mb-2">
+                <span className="font-semibold text-sm" style={{ color: C.text }}>{r.disease}</span>
+                <span className="text-xs font-semibold" style={{ color: C.primary }}>{r.confidence}% match</span>
+              </div>
+              <div className="w-full h-1.5 rounded-full mb-3" style={{ backgroundColor: C.bg }}>
+                <div className="h-1.5 rounded-full" style={{ width: `${r.confidence}%`, backgroundColor: C.primary }} />
+              </div>
+              <div className="flex items-center justify-between text-xs" style={{ color: C.muted }}>
+                <span>Suggested department: {r.dept}</span>
+                <button
+                  className="font-semibold flex items-center gap-1"
+                  style={{ color: C.primaryLight }}
+                  onClick={() => { setDoctorDeptFilter(r.dept); setView("doctors"); }}
+                >
+                  See doctors <ChevronRight size={14} />
+                </button>
+              </div>
+            </div>
+          ))}
+          <p className="text-xs pt-2" style={{ color: C.muted }}>
+            This is an estimate, not a final medical diagnosis. Please consult a qualified doctor for confirmation and treatment.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* =========================================================
+   DOCTORS (+ QR scan mock)
+   ========================================================= */
+function Doctors({ doctors, deptFilter, setDeptFilter }) {
+  const [scanOpen, setScanOpen] = useState(false);
+  const [scanned, setScanned] = useState(null);
+  const [scanning, setScanning] = useState(false);
+
+  const filtered = deptFilter ? doctors.filter((d) => d.dept === deptFilter) : doctors;
+
+  const simulateScan = () => {
+    setScanning(true);
+    setScanned(null);
+    setTimeout(() => {
+      const pick = doctors[Math.floor(Math.random() * doctors.length)];
+      setScanned(pick);
+      setScanning(false);
+    }, 1100);
+  };
+
+  return (
+    <div>
+      <SectionHeader eyebrow="Verified" title="Doctors" subtitle="Browse by department, or scan a clinic QR code." />
+
+      <div className="flex flex-wrap items-center gap-2 mb-6">
+        <button
+          onClick={() => setScanOpen(true)}
+          className="px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5"
+          style={{ backgroundColor: C.primarySoft, color: C.primary }}
+        >
+          <ScanLine size={14} /> Scan doctor QR
+        </button>
+        <button
+          onClick={() => setDeptFilter(null)}
+          className="px-3 py-1.5 rounded-full text-xs border"
+          style={!deptFilter ? { backgroundColor: C.text, borderColor: C.text, color: "#fff" } : { borderColor: C.border, color: C.muted }}
+        >
+          All
+        </button>
+        {DEPARTMENTS.map((d) => (
+          <button
+            key={d}
+            onClick={() => setDeptFilter(d)}
+            className="px-3 py-1.5 rounded-full text-xs border"
+            style={deptFilter === d ? { backgroundColor: C.text, borderColor: C.text, color: "#fff" } : { borderColor: C.border, color: C.muted }}
+          >
+            {d}
+          </button>
+        ))}
+      </div>
+
+      <div className="space-y-3">
+        {filtered.map((doc) => (
+          <div key={doc.id} className="rounded-xl p-4 flex items-start gap-3" style={{ backgroundColor: C.surface, border: `1px solid ${C.border}` }}>
+            <div className="w-11 h-11 rounded-full flex items-center justify-center flex-shrink-0" style={{ backgroundColor: C.primarySoft }}>
+              <UserCircle2 size={22} color={C.primary} />
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-sm" style={{ color: C.text }}>{doc.name}</span>
+                <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: C.primarySoft, color: C.primary }}>{doc.dept}</span>
+              </div>
+              <div className="text-xs mt-0.5" style={{ color: C.muted }}>{doc.qualification} · {doc.experience} yrs experience</div>
+              <div className="text-xs" style={{ color: C.muted }}>{doc.hospital}</div>
+              <div className="flex items-center justify-between mt-2 text-xs">
+                <span className="flex items-center gap-1" style={{ color: C.muted }}><Clock size={12} /> {doc.availability}</span>
+                <a href={`tel:${doc.phone.replace(/\s/g, "")}`} className="flex items-center gap-1 font-semibold" style={{ color: C.primaryLight }}>
+                  <Phone size={12} /> {doc.phone}
+                </a>
+              </div>
+            </div>
+          </div>
+        ))}
+        {filtered.length === 0 && <p className="text-sm" style={{ color: C.muted }}>No doctors in this department yet.</p>}
+      </div>
+
+      {scanOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4" onClick={() => setScanOpen(false)}>
+          <div className="w-full max-w-sm rounded-2xl p-6" style={{ backgroundColor: C.surface }} onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-4">
+              <span style={{ fontFamily: DISPLAY_FONT, fontWeight: 600, fontSize: 18, color: C.text }}>Scan QR code</span>
+              <button onClick={() => setScanOpen(false)}><X size={18} color={C.muted} /></button>
+            </div>
+            <div
+              className="aspect-square rounded-xl mb-4 flex items-center justify-center relative overflow-hidden"
+              style={{ backgroundColor: "#0B1F1D" }}
+            >
+              <div className="absolute inset-6 border-2 rounded-xl" style={{ borderColor: scanning ? C.accent : C.sage, opacity: 0.8 }} />
+              <ScanLine size={40} color={scanning ? C.accent : C.sage} className={scanning ? "animate-pulse" : ""} />
+            </div>
+            {!scanned && (
+              <button onClick={simulateScan} disabled={scanning} className="w-full py-2.5 rounded-lg text-sm font-semibold" style={{ backgroundColor: C.primary, color: "#fff", opacity: scanning ? 0.7 : 1 }}>
+                {scanning ? "Scanning…" : "Simulate scan"}
+              </button>
+            )}
+            {scanned && (
+              <div className="rounded-xl p-4" style={{ backgroundColor: C.bg }}>
+                <div className="font-semibold text-sm" style={{ color: C.text }}>{scanned.name}</div>
+                <div className="text-xs mt-0.5" style={{ color: C.muted }}>{scanned.qualification} · {scanned.dept}</div>
+                <div className="text-xs" style={{ color: C.muted }}>{scanned.availability}</div>
+              </div>
+            )}
+            <p className="text-xs mt-3" style={{ color: C.muted }}>
+              This preview simulates the scan. In a deployed app, this opens the device camera (e.g. via a library like html5-qrcode) to read a real clinic QR code.
+            </p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* =========================================================
+   MEDICINE SEARCH
+   ========================================================= */
+function MedicineSearch({ medicines }) {
+  const [q, setQ] = useState("");
+  const filtered = medicines.filter((m) => m.name.toLowerCase().includes(q.toLowerCase()));
+
+  return (
+    <div>
+      <SectionHeader eyebrow="Pharmacies nearby" title="Medicine search" subtitle="Compare stock and price at nearby pharmacies." />
+      <div className="relative mb-6">
+        <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2" color={C.muted} />
+        <input
+          className="w-full pl-9 pr-3 py-2.5 rounded-lg text-sm outline-none"
+          style={{ border: `1px solid ${C.border}`, backgroundColor: C.surface }}
+          placeholder="Search medicine name…"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
+      </div>
+      <div className="space-y-4">
+        {filtered.map((m) => (
+          <div key={m.id} className="rounded-xl p-4" style={{ backgroundColor: C.surface, border: `1px solid ${C.border}` }}>
+            <div className="font-semibold text-sm mb-3" style={{ color: C.text }}>{m.name}</div>
+            <div className="space-y-2">
+              {m.entries.map((e, i) => (
+                <div key={i} className="flex items-center justify-between text-sm">
+                  <div>
+                    <div style={{ color: C.text }}>{e.pharmacy}</div>
+                    <div className="text-xs" style={{ color: C.muted }}>{e.distanceKm} km away</div>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="font-semibold" style={{ color: C.text }}>₹{e.price}</span>
+                    <Badge ok={e.available} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+        {filtered.length === 0 && <p className="text-sm" style={{ color: C.muted }}>No medicines match "{q}".</p>}
+      </div>
+      <p className="text-xs mt-4" style={{ color: C.muted }}>Prices and stock are indicative — real-time pharmacy data may not always be available.</p>
+    </div>
+  );
+}
+
+/* =========================================================
+   HOSPITAL FINDER
+   ========================================================= */
+function Hospitals({ hospitals }) {
+  return (
+    <div>
+      <SectionHeader eyebrow="Nearby" title="Hospitals" subtitle="Sorted by distance from you." />
+      <div className="space-y-3">
+        {[...hospitals].sort((a, b) => a.distanceKm - b.distanceKm).map((h) => (
+          <div key={h.id} className="rounded-xl p-4" style={{ backgroundColor: C.surface, border: `1px solid ${C.border}` }}>
+            <div className="flex items-center justify-between mb-1">
+              <span className="font-semibold text-sm" style={{ color: C.text }}>{h.name}</span>
+              {h.emergency && <span className="text-xs font-semibold px-2 py-0.5 rounded-full" style={{ backgroundColor: C.accentSoft, color: C.accent }}>24×7 ER</span>}
+            </div>
+            <div className="flex items-center gap-3 text-xs mb-2" style={{ color: C.muted }}>
+              <span className="flex items-center gap-1"><Star size={12} fill={C.primary} color={C.primary} /> {h.rating}</span>
+              <span>{h.distanceKm} km</span>
+              <span>{h.address}</span>
+            </div>
+            <div className="flex flex-wrap gap-1.5 mb-3">
+              {h.facilities.map((f) => (
+                <span key={f} className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: C.bg, color: C.muted }}>{f}</span>
+              ))}
+            </div>
+            <a href={mapsLink(h.name + " " + h.address)} target="_blank" rel="noreferrer" className="text-xs font-semibold flex items-center gap-1" style={{ color: C.primaryLight }}>
+              <MapPin size={12} /> Get directions
+            </a>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* =========================================================
+   ADMIN PANEL
+   ========================================================= */
+function Admin({ directory, onSave, showToast }) {
+  const [tab, setTab] = useState("doctors");
+  const [form, setForm] = useState({});
+
+  const addDoctor = () => {
+    if (!form.name || !form.dept) return showToast("Name and department are required");
+    const next = { ...directory, doctors: [...directory.doctors, { id: "d" + Date.now(), name: form.name, dept: form.dept, qualification: form.qualification || "—", experience: Number(form.experience) || 0, availability: form.availability || "—", hospital: form.hospital || "—", phone: form.phone || "—" }] };
+    onSave(next);
+    setForm({});
+    showToast("Doctor added");
+  };
+  const addHospital = () => {
+    if (!form.name) return showToast("Hospital name is required");
+    const next = { ...directory, hospitals: [...directory.hospitals, { id: "h" + Date.now(), name: form.name, address: form.address || "—", rating: Number(form.rating) || 4.0, facilities: (form.facilities || "").split(",").map((s) => s.trim()).filter(Boolean), emergency: !!form.emergency, distanceKm: Number(form.distanceKm) || 1 }] };
+    onSave(next);
+    setForm({});
+    showToast("Hospital added");
+  };
+  const addMedicine = () => {
+    if (!form.name) return showToast("Medicine name is required");
+    const next = { ...directory, medicines: [...directory.medicines, { id: "m" + Date.now(), name: form.name, entries: [{ pharmacy: form.pharmacy || "—", distanceKm: Number(form.distanceKm) || 1, price: Number(form.price) || 0, available: form.available !== false }] }] };
+    onSave(next);
+    setForm({});
+    showToast("Medicine added");
+  };
+
+  const remove = (key, id) => {
+    const next = { ...directory, [key]: directory[key].filter((x) => x.id !== id) };
+    onSave(next);
+  };
+
+  const inputStyle = { border: `1px solid ${C.border}`, fontFamily: BODY_FONT };
+  const tabs = [["doctors", "Doctors"], ["hospitals", "Hospitals"], ["medicines", "Medicines"]];
+
+  return (
+    <div>
+      <SectionHeader eyebrow="Role: Admin" title="Admin panel" subtitle="Add and manage directory records shared with all users." />
+      <div className="flex gap-2 mb-6">
+        {tabs.map(([key, label]) => (
+          <button key={key} onClick={() => setTab(key)} className="px-3 py-1.5 rounded-full text-xs font-semibold" style={tab === key ? { backgroundColor: C.text, color: "#fff" } : { backgroundColor: C.surface, color: C.muted, border: `1px solid ${C.border}` }}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div className="rounded-xl p-4 mb-6" style={{ backgroundColor: C.surface, border: `1px solid ${C.border}` }}>
+        {tab === "doctors" && (
+          <div className="grid grid-cols-2 gap-2">
+            <input className="col-span-2 px-3 py-2 rounded-lg text-sm outline-none" style={inputStyle} placeholder="Doctor name" value={form.name || ""} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            <select className="px-3 py-2 rounded-lg text-sm outline-none" style={inputStyle} value={form.dept || ""} onChange={(e) => setForm({ ...form, dept: e.target.value })}>
+              <option value="">Department</option>
+              {DEPARTMENTS.map((d) => <option key={d}>{d}</option>)}
+            </select>
+            <input className="px-3 py-2 rounded-lg text-sm outline-none" style={inputStyle} placeholder="Qualification" value={form.qualification || ""} onChange={(e) => setForm({ ...form, qualification: e.target.value })} />
+            <input className="px-3 py-2 rounded-lg text-sm outline-none" style={inputStyle} placeholder="Experience (yrs)" value={form.experience || ""} onChange={(e) => setForm({ ...form, experience: e.target.value })} />
+            <input className="px-3 py-2 rounded-lg text-sm outline-none" style={inputStyle} placeholder="Availability" value={form.availability || ""} onChange={(e) => setForm({ ...form, availability: e.target.value })} />
+            <input className="px-3 py-2 rounded-lg text-sm outline-none" style={inputStyle} placeholder="Hospital" value={form.hospital || ""} onChange={(e) => setForm({ ...form, hospital: e.target.value })} />
+            <input className="px-3 py-2 rounded-lg text-sm outline-none" style={inputStyle} placeholder="Phone" value={form.phone || ""} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+            <button onClick={addDoctor} className="col-span-2 mt-1 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-center gap-1.5" style={{ backgroundColor: C.primary, color: "#fff" }}><Plus size={15} /> Add doctor</button>
+          </div>
+        )}
+        {tab === "hospitals" && (
+          <div className="grid grid-cols-2 gap-2">
+            <input className="col-span-2 px-3 py-2 rounded-lg text-sm outline-none" style={inputStyle} placeholder="Hospital name" value={form.name || ""} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            <input className="col-span-2 px-3 py-2 rounded-lg text-sm outline-none" style={inputStyle} placeholder="Address" value={form.address || ""} onChange={(e) => setForm({ ...form, address: e.target.value })} />
+            <input className="px-3 py-2 rounded-lg text-sm outline-none" style={inputStyle} placeholder="Rating (0-5)" value={form.rating || ""} onChange={(e) => setForm({ ...form, rating: e.target.value })} />
+            <input className="px-3 py-2 rounded-lg text-sm outline-none" style={inputStyle} placeholder="Distance (km)" value={form.distanceKm || ""} onChange={(e) => setForm({ ...form, distanceKm: e.target.value })} />
+            <input className="col-span-2 px-3 py-2 rounded-lg text-sm outline-none" style={inputStyle} placeholder="Facilities (comma separated)" value={form.facilities || ""} onChange={(e) => setForm({ ...form, facilities: e.target.value })} />
+            <label className="col-span-2 flex items-center gap-2 text-sm px-1" style={{ color: C.text }}>
+              <input type="checkbox" checked={!!form.emergency} onChange={(e) => setForm({ ...form, emergency: e.target.checked })} /> Has 24×7 emergency
+            </label>
+            <button onClick={addHospital} className="col-span-2 mt-1 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-center gap-1.5" style={{ backgroundColor: C.primary, color: "#fff" }}><Plus size={15} /> Add hospital</button>
+          </div>
+        )}
+        {tab === "medicines" && (
+          <div className="grid grid-cols-2 gap-2">
+            <input className="col-span-2 px-3 py-2 rounded-lg text-sm outline-none" style={inputStyle} placeholder="Medicine name" value={form.name || ""} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            <input className="px-3 py-2 rounded-lg text-sm outline-none" style={inputStyle} placeholder="Pharmacy" value={form.pharmacy || ""} onChange={(e) => setForm({ ...form, pharmacy: e.target.value })} />
+            <input className="px-3 py-2 rounded-lg text-sm outline-none" style={inputStyle} placeholder="Price (₹)" value={form.price || ""} onChange={(e) => setForm({ ...form, price: e.target.value })} />
+            <input className="px-3 py-2 rounded-lg text-sm outline-none" style={inputStyle} placeholder="Distance (km)" value={form.distanceKm || ""} onChange={(e) => setForm({ ...form, distanceKm: e.target.value })} />
+            <label className="flex items-center gap-2 text-sm px-1" style={{ color: C.text }}>
+              <input type="checkbox" checked={form.available !== false} onChange={(e) => setForm({ ...form, available: e.target.checked })} /> In stock
+            </label>
+            <button onClick={addMedicine} className="col-span-2 mt-1 py-2.5 rounded-lg text-sm font-semibold flex items-center justify-center gap-1.5" style={{ backgroundColor: C.primary, color: "#fff" }}><Plus size={15} /> Add medicine</button>
+          </div>
+        )}
+      </div>
+
+      <div className="space-y-2">
+        {tab === "doctors" && directory.doctors.map((d) => (
+          <div key={d.id} className="flex items-center justify-between rounded-lg px-4 py-2.5 text-sm" style={{ backgroundColor: C.surface, border: `1px solid ${C.border}` }}>
+            <span style={{ color: C.text }}>{d.name} <span style={{ color: C.muted }}>· {d.dept}</span></span>
+            <button onClick={() => remove("doctors", d.id)}><Trash2 size={15} color={C.accent} /></button>
+          </div>
+        ))}
+        {tab === "hospitals" && directory.hospitals.map((h) => (
+          <div key={h.id} className="flex items-center justify-between rounded-lg px-4 py-2.5 text-sm" style={{ backgroundColor: C.surface, border: `1px solid ${C.border}` }}>
+            <span style={{ color: C.text }}>{h.name}</span>
+            <button onClick={() => remove("hospitals", h.id)}><Trash2 size={15} color={C.accent} /></button>
+          </div>
+        ))}
+        {tab === "medicines" && directory.medicines.map((m) => (
+          <div key={m.id} className="flex items-center justify-between rounded-lg px-4 py-2.5 text-sm" style={{ backgroundColor: C.surface, border: `1px solid ${C.border}` }}>
+            <span style={{ color: C.text }}>{m.name}</span>
+            <button onClick={() => remove("medicines", m.id)}><Trash2 size={15} color={C.accent} /></button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* =========================================================
+   APP SHELL
+   ========================================================= */
+const NAV = [
+  { key: "home", label: "Home", icon: Activity },
+  { key: "symptom", label: "Symptoms", icon: Stethoscope },
+  { key: "doctors", label: "Doctors", icon: Users },
+  { key: "medicine", label: "Medicine", icon: Pill },
+  { key: "hospitals", label: "Hospitals", icon: Building2 },
+];
+
+export default function App() {
+  useFonts();
+  const [loading, setLoading] = useState(true);
+  const [directory, setDirectory] = useState({ doctors: SEED_DOCTORS, hospitals: SEED_HOSPITALS, medicines: SEED_MEDICINES });
+  const [user, setUser] = useState(null);
+  const [role, setRole] = useState("patient");
+  const [view, setView] = useState("home");
+  const [deptFilter, setDeptFilter] = useState(null);
+  const [emergencyOpen, setEmergencyOpen] = useState(false);
+  const [toast, setToast] = useState(null);
+  const toastTimer = useRef(null);
+
+  const showToast = useCallback((msg) => {
+    setToast(msg);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 3200);
+  }, []);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await window.storage.get("directory", true);
+        if (res && res.value) setDirectory(JSON.parse(res.value));
+        else await window.storage.set("directory", JSON.stringify({ doctors: SEED_DOCTORS, hospitals: SEED_HOSPITALS, medicines: SEED_MEDICINES }), true);
+      } catch (e) {
+        // key not found yet — fall back to seed data already in state
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, []);
+
+  const saveDirectory = useCallback(async (next) => {
+    setDirectory(next);
+    try {
+      await window.storage.set("directory", JSON.stringify(next), true);
+    } catch (e) {
+      console.error("storage save failed", e);
+    }
+  }, []);
+
+  const handleLogin = useCallback(async ({ phone, name, age, gender }) => {
+    const profile = { phone, name, age, gender };
+    try {
+      const existing = await window.storage.get("profile:" + phone, false).catch(() => null);
+      if (existing && existing.value) {
+        setUser(JSON.parse(existing.value));
+      } else {
+        await window.storage.set("profile:" + phone, JSON.stringify(profile), false);
+        setUser(profile);
+      }
+    } catch (e) {
+      setUser(profile);
+    }
+    showToast(`Welcome, ${name}`);
+  }, [showToast]);
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center" style={{ backgroundColor: C.bg }}>
+        <div className="w-40"><PulseLine /></div>
+      </div>
+    );
+  }
+
+  if (!user) return <AuthScreen onLogin={handleLogin} showToast={showToast} />;
+
+  return (
+    <div className="min-h-screen flex" style={{ backgroundColor: C.bg, fontFamily: BODY_FONT }}>
+      {/* Sidebar (desktop) */}
+      <aside className="hidden md:flex flex-col w-56 flex-shrink-0 p-5 border-r" style={{ borderColor: C.border, backgroundColor: C.surface }}>
+        <div className="flex items-center gap-2 mb-8 px-1">
+          <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ backgroundColor: C.primary }}>
+            <Heart size={16} color="#fff" />
+          </div>
+          <span style={{ fontFamily: DISPLAY_FONT, fontWeight: 600, fontSize: 18, color: C.text }}>Vital</span>
+        </div>
+        <nav className="flex-1 space-y-1">
+          {NAV.map((n) => (
+            <button
+              key={n.key}
+              onClick={() => { setView(n.key); if (n.key !== "doctors") setDeptFilter(null); }}
+              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium"
+              style={view === n.key ? { backgroundColor: C.primarySoft, color: C.primary } : { color: C.muted }}
+            >
+              <n.icon size={17} /> {n.label}
+            </button>
+          ))}
+          {role === "admin" && (
+            <button onClick={() => setView("admin")} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium" style={view === "admin" ? { backgroundColor: C.primarySoft, color: C.primary } : { color: C.muted }}>
+              <ShieldAlert size={17} /> Admin
+            </button>
+          )}
+        </nav>
+        <div className="pt-4 border-t space-y-3" style={{ borderColor: C.border }}>
+          <label className="flex items-center justify-between text-xs px-1" style={{ color: C.muted }}>
+            View as admin
+            <input type="checkbox" checked={role === "admin"} onChange={(e) => setRole(e.target.checked ? "admin" : "patient")} />
+          </label>
+          <button onClick={() => setUser(null)} className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm" style={{ color: C.muted }}>
+            <LogOut size={15} /> Log out
+          </button>
+        </div>
+      </aside>
+
+      {/* Main */}
+      <div className="flex-1 flex flex-col min-w-0">
+        <header className="flex md:hidden items-center justify-between px-4 py-3 border-b" style={{ borderColor: C.border, backgroundColor: C.surface }}>
+          <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ backgroundColor: C.primary }}>
+              <Heart size={14} color="#fff" />
+            </div>
+            <span style={{ fontFamily: DISPLAY_FONT, fontWeight: 600, fontSize: 16, color: C.text }}>Vital</span>
+          </div>
+          <label className="flex items-center gap-1.5 text-xs" style={{ color: C.muted }}>
+            Admin
+            <input type="checkbox" checked={role === "admin"} onChange={(e) => setRole(e.target.checked ? "admin" : "patient")} />
+          </label>
+        </header>
+
+        <main className="flex-1 overflow-y-auto p-4 sm:p-8 pb-24 md:pb-8 max-w-3xl w-full mx-auto">
+          {view === "home" && <Home user={user} setView={setView} />}
+          {view === "symptom" && <SymptomChecker setView={setView} setDoctorDeptFilter={setDeptFilter} />}
+          {view === "doctors" && <Doctors doctors={directory.doctors} deptFilter={deptFilter} setDeptFilter={setDeptFilter} />}
+          {view === "medicine" && <MedicineSearch medicines={directory.medicines} />}
+          {view === "hospitals" && <Hospitals hospitals={directory.hospitals} />}
+          {view === "admin" && role === "admin" && <Admin directory={directory} onSave={saveDirectory} showToast={showToast} />}
+        </main>
+
+        {/* Bottom nav (mobile) */}
+        <nav className="md:hidden fixed bottom-0 left-0 right-0 flex items-center justify-around py-2 border-t z-30" style={{ backgroundColor: C.surface, borderColor: C.border }}>
+          {NAV.map((n) => (
+            <button key={n.key} onClick={() => { setView(n.key); if (n.key !== "doctors") setDeptFilter(null); }} className="flex flex-col items-center gap-0.5 px-2 py-1">
+              <n.icon size={19} color={view === n.key ? C.primary : C.muted} />
+              <span className="text-[10px] font-medium" style={{ color: view === n.key ? C.primary : C.muted }}>{n.label}</span>
+            </button>
+          ))}
+        </nav>
+      </div>
+
+      {/* Emergency floating button */}
+      <button
+        onClick={() => setEmergencyOpen(true)}
+        className="fixed bottom-20 md:bottom-6 right-5 z-40 w-14 h-14 rounded-full flex items-center justify-center shadow-lg"
+        style={{ backgroundColor: C.accent }}
+      >
+        <span className="absolute inset-0 rounded-full animate-ping" style={{ backgroundColor: C.accent, opacity: 0.35 }} />
+        <ShieldAlert size={22} color="#fff" className="relative" />
+      </button>
+
+      {emergencyOpen && <EmergencyModal hospitals={directory.hospitals} onClose={() => setEmergencyOpen(false)} />}
+      <Toast toast={toast} />
+    </div>
+  );
+}
